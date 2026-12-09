@@ -54,7 +54,10 @@
 #include "citra_qt/debugger/graphics/graphics.h"
 #include "citra_qt/debugger/graphics/graphics_breakpoints.h"
 #include "citra_qt/debugger/graphics/graphics_cmdlists.h"
+#ifdef ENABLE_SURFACE_VIEWER
+#include "citra_qt/debugger/debug_work_queue.h"
 #include "citra_qt/debugger/graphics/graphics_surface.h"
+#endif
 #include "citra_qt/debugger/graphics/graphics_tracing.h"
 #include "citra_qt/debugger/graphics/graphics_vertex_shader.h"
 #include "citra_qt/debugger/ipc/recorder.h"
@@ -729,12 +732,13 @@ void GMainWindow::InitializeWidgets() {
 }
 
 void GMainWindow::InitializeDebugWidgets() {
-    if (Pica::g_debug_context) {
-        connect(ui->action_Create_Pica_Surface_Viewer, &QAction::triggered, this,
-                &GMainWindow::OnCreateGraphicsSurfaceViewer);
-    } else {
-        ui->action_Create_Pica_Surface_Viewer->setEnabled(false);
-    }
+#ifdef ENABLE_SURFACE_VIEWER
+    debug_work_queue = std::make_unique<DebugWorkQueue>(system);
+    connect(ui->action_Create_Pica_Surface_Viewer, &QAction::triggered, this,
+            &GMainWindow::OnCreateGraphicsSurfaceViewer);
+#else
+    ui->action_Create_Pica_Surface_Viewer->setVisible(false);
+#endif
 
     QMenu* debug_menu = ui->menu_View_Debugging;
 
@@ -1376,6 +1380,10 @@ void GMainWindow::UpdateMenuState() {
     } else {
         ui->action_Pause->setText(tr("Pause"));
     }
+
+#ifdef ENABLE_SURFACE_VIEWER
+    emit EmulationPauseStateChanged(emulation_running, is_paused);
+#endif
 }
 
 void GMainWindow::OnDisplayTitleBars(bool show) {
@@ -1584,23 +1592,6 @@ void GMainWindow::BootGame(const QString& filename) {
         ShutdownGame();
     }
 
-    // NOTE: We could make this not hardcoded, but it's a temp thing anyway so probs not worth. -OS
-    if (Settings::values.graphics_api.GetValue() == Settings::GraphicsAPI::Vulkan &&
-        Settings::values.texture_filter.GetValue() == Settings::TextureFilter::Anime4K) {
-        const auto answer = QMessageBox::warning(
-            this, tr("Incompatible texture filter"),
-            tr("The selected texture filter (Anime4K) is not compatible with the Vulkan "
-               "renderer.\nThe texture filter will be set to None.\nProceed?"),
-            QMessageBox::Yes | QMessageBox::No);
-
-        if (answer == QMessageBox::No) {
-            return;
-        }
-        if (answer == QMessageBox::Yes) {
-            Settings::values.texture_filter = Settings::TextureFilter::NoFilter;
-        }
-    }
-
     const bool is_artic = filename.startsWith(QString::fromStdString("articbase:/")) ||
                           filename.startsWith(QString::fromStdString("articinio:/")) ||
                           filename.startsWith(QString::fromStdString("articinin:/"));
@@ -1803,6 +1794,10 @@ void GMainWindow::ShutdownGame() {
     // Wait for emulation thread to complete and delete it
     emu_thread->wait();
     emu_thread = nullptr;
+
+#ifdef ENABLE_SURFACE_VIEWER
+    debug_work_queue->Clear();
+#endif
 
     system.EjectCartridge();
 
@@ -2547,7 +2542,7 @@ void GMainWindow::OnMenuSetUpSystemFiles() {
 void GMainWindow::OnMenuInstallCIA() {
     QStringList filepaths = QFileDialog::getOpenFileNames(
         this, tr("Load Files"), UISettings::values.roms_path,
-        tr("3DS Installation File") + QStringLiteral(" (*.cia *.zcia *.bcia);;") + tr("All Files") +
+        tr("3DS Installation File") + QStringLiteral(" (*.cia *.bcia *.zcia);;") + tr("All Files") +
             QStringLiteral(" (*.*)"));
 
     if (filepaths.isEmpty()) {
@@ -3281,13 +3276,34 @@ void GMainWindow::OnToggleFilterBar() {
     }
 }
 
+#ifdef ENABLE_SURFACE_VIEWER
 void GMainWindow::OnCreateGraphicsSurfaceViewer() {
     auto graphicsSurfaceViewerWidget =
-        new GraphicsSurfaceWidget(system, Pica::g_debug_context, this);
+        new GraphicsSurfaceWidget(system, *debug_work_queue, Pica::g_debug_context, this);
+    connect(this, &GMainWindow::EmulationPauseStateChanged, graphicsSurfaceViewerWidget,
+            &GraphicsSurfaceWidget::OnEmulationStateChanged);
+    connect(graphicsSurfaceViewerWidget, &GraphicsSurfaceWidget::PauseRequested, this, [this] {
+        if (emulation_running && emu_thread->IsRunning() &&
+            !system.frame_limiter.IsFrameAdvancing()) {
+            OnPauseGame();
+        }
+    });
+    connect(graphicsSurfaceViewerWidget, &GraphicsSurfaceWidget::ContinueRequested, this, [this] {
+        if (emulation_running &&
+            (!emu_thread->IsRunning() || system.frame_limiter.IsFrameAdvancing())) {
+            OnResumeGame(false);
+        }
+    });
+    connect(graphicsSurfaceViewerWidget, &GraphicsSurfaceWidget::StepRequested, this, [this] {
+        if (emulation_running && system.frame_limiter.IsFrameAdvancing()) {
+            system.frame_limiter.AdvanceFrame();
+        }
+    });
     addDockWidget(Qt::RightDockWidgetArea, graphicsSurfaceViewerWidget);
-    // TODO: Maybe graphicsSurfaceViewerWidget->setFloating(true);
     graphicsSurfaceViewerWidget->show();
+    UpdateMenuState();
 }
+#endif
 
 void GMainWindow::OnRecordMovie() {
     MovieRecordDialog dialog(this, system);
@@ -3429,7 +3445,7 @@ void GMainWindow::OnCompressFile() {
 
     QStringList filepaths = QFileDialog::getOpenFileNames(
         this, tr("Load 3DS ROM Files"), UISettings::values.roms_path,
-        tr("3DS ROM Files") + QStringLiteral(" (*.cia *.cci *.3dsx *.cxi *.3ds);;") +
+        tr("3DS ROM Files") + QStringLiteral(" (*.cci *.cia *.cxi *.3dsx *.3ds);;") +
             tr("All Files") + QStringLiteral(" (*.*)"));
 
     QString out_path;
@@ -3544,7 +3560,7 @@ void GMainWindow::OnDecompressFile() {
 
     QStringList filepaths = QFileDialog::getOpenFileNames(
         this, tr("Load 3DS Compressed ROM Files"), UISettings::values.roms_path,
-        tr("3DS Compressed ROM Files") + QStringLiteral(" (*.zcia *zcci *z3dsx *zcxi)") +
+        tr("3DS Compressed ROM Files") + QStringLiteral(" (*.z3dsx *.zcci *.zcia *.zcxi)") +
             QStringLiteral(";;") + tr("All Files") + QStringLiteral(" (*.*)"));
 
     QString out_path;
@@ -3656,7 +3672,7 @@ void GMainWindow::OnDecompressFile() {
 void GMainWindow::OnCreateBundle() {
     QString filepath = QFileDialog::getOpenFileName(
         this, tr("Load Main 3DS ROM File"), UISettings::values.roms_path,
-        tr("3DS ROM Files") + QStringLiteral(" (*.cci *.zcci *.cia *.zcia *.cxi *.3ds);;") +
+        tr("3DS ROM Files") + QStringLiteral(" (*.cci *.cia *.cxi *.zcci *.zcia *.zcxi *.3ds);;") +
             tr("All Files") + QStringLiteral(" (*.*)"));
 
     if (filepath.isEmpty()) {
@@ -3743,7 +3759,7 @@ void GMainWindow::OnCreateBundle() {
 void GMainWindow::OnExtractBundle() {
     QString filepath = QFileDialog::getOpenFileName(
         this, tr("Select 3DS Bundle File"), UISettings::values.roms_path,
-        tr("3DS Bundle Files") + QStringLiteral(" (*.bcci *.bcxi *.bcia);;") + tr("All Files") +
+        tr("3DS Bundle Files") + QStringLiteral(" (*.bcci *.bcia *.bcxi);;") + tr("All Files") +
             QStringLiteral(" (*.*)"));
 
     if (filepath.isEmpty()) {
@@ -3786,6 +3802,27 @@ void GMainWindow::OnExtractBundle() {
 
 #ifdef ENABLE_FFMPEG
 void GMainWindow::OnStartVideoDumping() {
+    if (Settings::values.graphics_api.GetValue() == Settings::GraphicsAPI::Vulkan) {
+        QMessageBox::critical(
+            this, QStringLiteral("Azahar"),
+            tr("Video dumping is not yet supported when using the Vulkan renderer.")
+#ifdef __APPLE__
+                + QStringLiteral("\n") +
+                tr("Because of this, using video dumping on macOS is not currently possible.")
+#endif
+        );
+        ui->action_Dump_Video->setChecked(false);
+        return;
+    }
+
+    if (Settings::values.graphics_api.GetValue() == Settings::GraphicsAPI::Software) {
+        QMessageBox::critical(
+            this, QStringLiteral("Azahar"),
+            tr("Video dumping is not yet supported when using the Software renderer."));
+        ui->action_Dump_Video->setChecked(false);
+        return;
+    }
+
     DumpingDialog dialog(this, system);
     if (dialog.exec() != QDialog::DialogCode::Accepted) {
         ui->action_Dump_Video->setChecked(false);
@@ -4321,8 +4358,8 @@ static bool IsSingleFileDropEvent(const QMimeData* mime) {
 }
 
 static const std::array<std::string, 13> AcceptedExtensions = {
-    "cci",  "cxi",  "bin",   "3dsx", "app",  "elf", "axf",
-    "zcci", "zcxi", "z3dsx", "3ds",  "bcci", "bcxi"};
+    "3ds", "3dsx", "app", "axf",  "bcci", "bcxi", "bin",
+    "cci", "cxi",  "elf", "zcci", "zcxi", "z3dsx"};
 
 static bool IsCorrectFileExtension(const QMimeData* mime) {
     const QString& filename = mime->urls().at(0).toLocalFile();

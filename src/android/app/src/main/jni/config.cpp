@@ -209,6 +209,7 @@ void Config::ReadValues() {
     ReadSetting("Renderer", Settings::values.antialiasing);
     ReadSetting("Renderer", Settings::values.use_disk_shader_cache);
     ReadSetting("Renderer", Settings::values.use_vsync);
+    ReadSetting("Renderer", Settings::values.use_limit_frames_ahead_of_gpu);
     ReadSetting("Renderer", Settings::values.use_skip_duplicate_frames);
     ReadSetting("Renderer", Settings::values.texture_filter);
     ReadSetting("Renderer", Settings::values.texture_sampling);
@@ -366,6 +367,8 @@ void Config::ReadValues() {
     ReadSetting("Debugging", Settings::values.enable_rpc_server);
     ReadSetting("Debugging", Settings::values.toggle_unique_data_console_type);
     ReadSetting("Debugging", Settings::values.enable_exception_handler);
+    ReadSetting("Debugging", Settings::values.delay_start_for_lle_modules);
+    ReadSetting("Debugging", Settings::values.deterministic_async_operations);
 
     for (const auto& service_module : Service::service_module_map) {
         bool use_lle = GetSettingFromKey<bool>("Debugging", "LLE\\" + service_module.name, false);

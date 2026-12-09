@@ -171,6 +171,10 @@ static const char* android_config_default_file_content = (BOOST_HANA_STRING(R"(
 # 0 (default): Off, 1: On
 )") DECLARE_KEY(use_vsync) BOOST_HANA_STRING(R"(
 
+# Limits the frames ahead of the GPU. May decrease latency, but may also decrease performance for some systems.
+# 0 (default): Off, 1: On
+)") DECLARE_KEY(use_limit_frames_ahead_of_gpu) BOOST_HANA_STRING(R"(
+
 # Skips display of duplicated frames in 30 fps games
 # 0: Off, 1 (default): On
 )") DECLARE_KEY(use_skip_duplicate_frames) BOOST_HANA_STRING(R"(
@@ -469,7 +473,7 @@ static const char* android_config_default_file_content = (BOOST_HANA_STRING(R"(
 )") DECLARE_KEY(enable_realtime_audio) BOOST_HANA_STRING(R"(
 
 # Simulates whether headphones are plugged in to the emulated 3DS system
-# 0 (default): No, 1: Yes
+# 0: No, 1 (default): Yes
 )") DECLARE_KEY(simulate_headphones_plugged) BOOST_HANA_STRING(R"(
 
 # Output volume.
@@ -491,6 +495,13 @@ static const char* android_config_default_file_content = (BOOST_HANA_STRING(R"(
 # Which audio input device to use.
 # auto (default): Auto-select
 )") DECLARE_KEY(input_device) BOOST_HANA_STRING(R"(
+
+# Enable DSP LLE JIT
+# Translates the DSP code to native code instead of interpreting it, which makes LLE audio emulation
+# faster. Only used with LLE audio emulation.
+# 0: Off, 1: On (default)
+)") DECLARE_KEY(enable_dsp_lle_jit) BOOST_HANA_STRING(R"(
+
 
 [Data Storage]
 # Whether to create a virtual SD card.
